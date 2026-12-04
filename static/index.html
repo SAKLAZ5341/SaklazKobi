@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaklazKobi</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside id="menu">
+  <div class="logo">Saklaz<b>Kobi</b></div>
+  <div class="firma" id="firmaAd"></div>
+  <nav>
+    <a href="#/">Gösterge Paneli</a>
+    <div class="grp">Stok</div>
+    <a href="#/stok">Stok Durumu</a>
+    <a href="#/stok-hareket">Stok Giriş / Çıkış</a>
+    <a href="#/urunler">Ürün Kartları</a>
+    <a href="#/depolar">Depolar</a>
+    <div class="grp">Satış / Alış</div>
+    <a href="#/belgeler/FATURA">Faturalar</a>
+    <a href="#/belgeler/IRSALIYE">İrsaliyeler</a>
+    <a href="#/cariler">Cariler</a>
+    <div class="grp">Finans</div>
+    <a href="#/kasa">Kasa / Banka</a>
+    <a href="#/rapor">Gelir - Gider Raporu</a>
+    <div class="grp">Personel</div>
+    <a href="#/giris-cikis">Giriş / Çıkış</a>
+    <a href="#/puantaj">Puantaj</a>
+    <a href="#/bordro">Maaş / Bordro</a>
+    <a href="#/personel">Personel Kartları</a>
+    <div class="grp">Sistem</div>
+    <a href="#/ayarlar">Ayarlar</a>
+  </nav>
+</aside>
+<main id="app"></main>
+<div id="modal" class="modal hidden"><div class="modal-box"><div class="modal-head"><h3 id="modalTitle"></h3><button class="x" onclick="closeModal()">×</button></div><div id="modalBody"></div></div></div>
+<div id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>
