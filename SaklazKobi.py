@@ -7,6 +7,11 @@ from erp import server
 
 
 def main():
+    for akis in (sys.stdout, sys.stderr):
+        try:
+            akis.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     try:
         srv, url = server.run()
     except OSError as ex:

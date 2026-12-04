@@ -37,3 +37,18 @@ jobs:
           make_latest: true
           body: "Windows için SaklazKobi.exe dosyasını indirip bir klasöre koyun ve çift tıklayın."
           files: dist/SaklazKobi.exe
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docker imajı ve sağlık kontrolü
+        run: |
+          docker build -t saklazkobi .
+          docker run -d --name skobi -p 8765:8765 -e SAKLAZKOBI_ADMIN_SIFRE=Deneme12345 saklazkobi
+          sleep 5
+          curl -fsS http://127.0.0.1:8765/saglik
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/dashboard)" = "401"
+          curl -fsS -X POST http://127.0.0.1:8765/api/giris -H 'Content-Type: application/json' -d '{"kullanici_adi":"admin","sifre":"Deneme12345"}'
+          docker exec skobi date
+          docker logs skobi

@@ -79,12 +79,20 @@ def init(con, ilk_sifre_dosyasi):
     if uretildi:
         with open(ilk_sifre_dosyasi, "w", encoding="utf-8") as f:
             f.write(f"Kullanıcı adı: admin\nŞifre: {sifre}\nİlk girişten sonra şifreyi değiştirip bu dosyayı silin.\n")
-        print("=" * 60)
-        print(" İLK YÖNETİCİ HESABI OLUŞTURULDU")
-        print(f" Kullanıcı adı: admin   Şifre: {sifre}")
-        print(" Girişten sonra Ayarlar > Kullanıcılar'dan şifreyi değiştirin.")
-        print("=" * 60)
+        _yaz("=" * 60)
+        _yaz(" İLK YÖNETİCİ HESABI OLUŞTURULDU")
+        _yaz(f" Kullanıcı adı: admin   Şifre: {sifre}")
+        _yaz(" Girişten sonra sol menüdeki 'Şifre' bağlantısından değiştirin.")
+        _yaz("=" * 60)
     return sifre
+
+
+def _yaz(metin):
+    """Windows konsolunda Türkçe karakterler hata vermesin."""
+    try:
+        print(metin)
+    except UnicodeEncodeError:
+        print(metin.encode("ascii", "replace").decode("ascii"))
 
 
 def _th(token):
