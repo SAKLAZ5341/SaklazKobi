@@ -10,12 +10,17 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import bordro, db, entegrator, ubl
+import threading
+import time
+from http.cookies import SimpleCookie
+
+from . import auth, bordro, db, entegrator, ubl
 from .db import RESOURCE_DIR
 
 STATIC_DIR = os.path.join(RESOURCE_DIR, "static")
 APP_NAME = "SaklazKobi"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+COOKIE = "skobi_oturum"
 
 
 class ApiError(Exception):
@@ -1012,6 +1017,73 @@ def yazdir_bordro(con, ayar, yil, ay):
 <p style="margin-top:40px">Hazırlayan: ____________ &nbsp;&nbsp;&nbsp; Onaylayan: ____________</p></body></html>"""
 
 
+# ---------------------------------------------------------------- Kullanıcılar
+def kullanici_islem(con, method, p, body, ben):
+    if method == "GET" and len(p) == 1:
+        return rows(con.execute("SELECT id, kullanici_adi, ad, rol, aktif, son_giris, olusturma FROM kullanicilar "
+                                "ORDER BY kullanici_adi"))
+    if method == "POST" and len(p) == 1:
+        ka = (body.get("kullanici_adi") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{3,32}", ka):
+            raise ApiError("Kullanıcı adı 3-32 karakter olmalı; harf, rakam, nokta, tire içerebilir.")
+        hata = auth.sifre_kontrol(body.get("sifre"))
+        if hata:
+            raise ApiError(hata)
+        rol = body.get("rol") if body.get("rol") in auth.ROLLER else "KULLANICI"
+        try:
+            cur = con.execute("INSERT INTO kullanicilar(kullanici_adi, ad, sifre, rol) VALUES (?,?,?,?)",
+                              (ka, body.get("ad", ""), auth.sifre_hash(body["sifre"]), rol))
+        except sqlite3.IntegrityError:
+            raise ApiError("Bu kullanıcı adı zaten var.")
+        return {"id": cur.lastrowid}
+    if len(p) == 2:
+        kid = int(p[1])
+        k = one(con.execute("SELECT * FROM kullanicilar WHERE id=?", (kid,)))
+        if not k:
+            raise ApiError("Kullanıcı bulunamadı.", 404)
+        yoneticiler = con.execute("SELECT COUNT(*) FROM kullanicilar WHERE rol='YONETICI' AND aktif=1").fetchone()[0]
+        if method == "PUT":
+            rol = body.get("rol", k["rol"])
+            aktif = 1 if body.get("aktif", k["aktif"]) in (1, True, "1") else 0
+            if k["rol"] == "YONETICI" and (rol != "YONETICI" or not aktif) and yoneticiler <= 1:
+                raise ApiError("En az bir aktif yönetici kalmalıdır.")
+            if kid == ben["id"] and not aktif:
+                raise ApiError("Kendi hesabınızı pasif yapamazsınız.")
+            con.execute("UPDATE kullanicilar SET ad=?, rol=?, aktif=? WHERE id=?",
+                        (body.get("ad", k["ad"]), rol if rol in auth.ROLLER else k["rol"], aktif, kid))
+            if body.get("sifre"):
+                hata = auth.sifre_kontrol(body["sifre"])
+                if hata:
+                    raise ApiError(hata)
+                con.execute("UPDATE kullanicilar SET sifre=? WHERE id=?", (auth.sifre_hash(body["sifre"]), kid))
+                con.execute("DELETE FROM oturumlar WHERE kullanici_id=? AND ?<>?", (kid, kid, ben["id"]))
+            if not aktif:
+                con.execute("DELETE FROM oturumlar WHERE kullanici_id=?", (kid,))
+            return {"ok": True}
+        if method == "DELETE":
+            if kid == ben["id"]:
+                raise ApiError("Kendi hesabınızı silemezsiniz.")
+            if k["rol"] == "YONETICI" and yoneticiler <= 1:
+                raise ApiError("En az bir aktif yönetici kalmalıdır.")
+            con.execute("DELETE FROM kullanicilar WHERE id=?", (kid,))
+            return {"silindi": True}
+    raise ApiError("Bulunamadı.", 404)
+
+
+def sifre_degistir(con, ben, body):
+    k = one(con.execute("SELECT sifre FROM kullanicilar WHERE id=?", (ben["id"],)))
+    if not auth.sifre_dogrula(body.get("eski", ""), k["sifre"]):
+        raise ApiError("Mevcut şifre hatalı.")
+    hata = auth.sifre_kontrol(body.get("yeni"))
+    if hata:
+        raise ApiError(hata)
+    con.execute("UPDATE kullanicilar SET sifre=? WHERE id=?", (auth.sifre_hash(body["yeni"]), ben["id"]))
+    ilk = os.path.join(db.DATA_DIR, "ilk_yonetici_sifresi.txt")
+    if os.path.exists(ilk):
+        os.remove(ilk)
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = f"{APP_NAME}/{VERSION}"
@@ -1026,6 +1098,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+        if self._https():
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -1055,16 +1133,100 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self._handle("DELETE")
 
+    def _https(self):
+        return (self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+                or os.environ.get("SAKLAZKOBI_HTTPS") == "1")
+
+    def _ip(self):
+        fwd = self.headers.get("X-Forwarded-For", "")
+        return fwd.split(",")[0].strip() if fwd and os.environ.get("SAKLAZKOBI_PROXY") == "1" else self.client_address[0]
+
+    def _token(self):
+        c = SimpleCookie(self.headers.get("Cookie", ""))
+        return c[COOKIE].value if COOKIE in c else None
+
+    def _cookie(self, token, sil=False):
+        attrs = ["Path=/", "HttpOnly", "SameSite=Strict"]
+        if self._https():
+            attrs.append("Secure")
+        if sil:
+            return f"{COOKIE}=; Max-Age=0; " + "; ".join(attrs)
+        return f"{COOKIE}={token}; Max-Age={auth.OTURUM_SURESI_SAAT * 3600}; " + "; ".join(attrs)
+
+    def _origin_ok(self):
+        """Durum değiştiren isteklerde başka siteden gelen istekleri (CSRF) reddet."""
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
+        return urlparse(origin).netloc == host
+
+    def _giris(self, con, body):
+        ka = (body.get("kullanici_adi") or "").strip().lower()
+        ip = self._ip()
+        if auth.deneme.engelli("ip:" + ip, "ka:" + ka):
+            raise ApiError("Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.", 429)
+        k = one(con.execute("SELECT * FROM kullanicilar WHERE kullanici_adi=? AND aktif=1", (ka,)))
+        if not k or not auth.sifre_dogrula(body.get("sifre", ""), k["sifre"]):
+            auth.deneme.hata("ip:" + ip, "ka:" + ka)
+            time.sleep(0.5)
+            raise ApiError("Kullanıcı adı veya şifre hatalı.", 401)
+        auth.deneme.basari("ka:" + ka)
+        token = auth.oturum_ac(con, k["id"], ip)
+        return token, {"kullanici_adi": k["kullanici_adi"], "ad": k["ad"], "rol": k["rol"]}
+
     def _handle(self, method):
         u = urlparse(self.path)
         path = u.path
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
         try:
+            if method != "GET" and not self._origin_ok():
+                raise ApiError("Geçersiz istek kaynağı.", 403)
+            if path == "/saglik":
+                self._send(200, "ok", "text/plain")
+                return
+            if path == "/api/giris" and method == "POST":
+                con = db.connect()
+                try:
+                    with con:
+                        token, k = self._giris(con, self._body())
+                finally:
+                    con.close()
+                self._send(200, json.dumps(k, ensure_ascii=False), extra={"Set-Cookie": self._cookie(token)})
+                return
+            if path == "/api/cikis" and method == "POST":
+                con = db.connect()
+                try:
+                    with con:
+                        auth.oturum_kapat(con, self._token())
+                finally:
+                    con.close()
+                self._send(200, "{}", extra={"Set-Cookie": self._cookie("", sil=True)})
+                return
+            if path.startswith("/api/") or path.startswith("/yazdir/"):
+                con = db.connect()
+                try:
+                    with con:
+                        kullanici = auth.oturum_kullanici(con, self._token())
+                finally:
+                    con.close()
+                if not kullanici:
+                    raise ApiError("Oturum açmanız gerekiyor.", 401)
+                yol = path[5:].strip("/") if path.startswith("/api/") else path.strip("/").split("/")[1]
+                if path.startswith("/yazdir/bordro"):
+                    yol = "bordro"
+                if not auth.yetkili_mi(kullanici, method, yol):
+                    raise ApiError("Bu işlem için yetkiniz yok.", 403)
+                self.kullanici = kullanici
+            if path == "/api/ben":
+                self._json(self.kullanici)
+                return
             if path.startswith("/api/"):
                 con = db.connect()
                 try:
                     with con:
-                        res = route(con, method, path[5:].strip("/"), q, self._body() if method in ("POST", "PUT") else {})
+                        res = route(con, method, path[5:].strip("/"), q,
+                                    self._body() if method in ("POST", "PUT") else {}, self.kullanici)
                 finally:
                     con.close()
                 if isinstance(res, tuple) and res[0] == "__raw__":
@@ -1107,7 +1269,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, f.read(), ctype)
 
 
-def route(con, method, path, q, body):
+def route(con, method, path, q, body, kullanici):
     ayar = db.settings(con)
     p = path.split("/")
     n = len(p)
@@ -1125,6 +1287,8 @@ def route(con, method, path, q, body):
             out = dict(ayar)
             if out.get("entegrator_sifre"):
                 out["entegrator_sifre"] = "********"
+            if kullanici["rol"] != "YONETICI":
+                out = {k: v for k, v in out.items() if k.startswith("firma_") or k in ("entegrator", "bordro_yil")}
             return out
         if method == "PUT":
             for k, v in body.items():
@@ -1269,6 +1433,12 @@ def route(con, method, path, q, body):
     if p[0] == "bordro" and n == 3 and p[2] == "ode" and method == "POST":
         return bordro_ode(con, int(p[1]), body)
 
+    # Kullanıcılar
+    if path == "kullanicilar/sifre" and method == "POST":
+        return sifre_degistir(con, kullanici, body)
+    if p[0] == "kullanicilar":
+        return kullanici_islem(con, method, p, body, kullanici)
+
     # Yedek
     if path == "yedek" and method == "POST":
         f = db.backup("elle")
@@ -1289,9 +1459,19 @@ def run():
     con = db.connect()
     ayar = db.settings(con)
     con.close()
-    host = ayar.get("dinleme_adresi") or "127.0.0.1"
-    port = int(ayar.get("port") or 8765)
+    host = os.environ.get("HOST") or ayar.get("dinleme_adresi") or "127.0.0.1"
+    port = int(os.environ.get("PORT") or ayar.get("port") or 8765)
     srv = ThreadingHTTPServer((host, port), Handler)
+    srv.daemon_threads = True
+
+    def gunluk_yedek():
+        while True:
+            time.sleep(24 * 3600)
+            try:
+                db.backup("gunluk")
+            except Exception:
+                traceback.print_exc()
+    threading.Thread(target=gunluk_yedek, daemon=True).start()
     url = f"http://127.0.0.1:{port}/"
     print(f"{APP_NAME} çalışıyor: {url}")
     if host == "0.0.0.0":

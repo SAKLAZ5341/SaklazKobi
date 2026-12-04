@@ -6,7 +6,32 @@ import unittest
 import xml.dom.minidom
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from erp import bordro, db, server  # noqa: E402
+from erp import auth, bordro, db, server  # noqa: E402
+
+
+class AuthTest(unittest.TestCase):
+    def test_sifre(self):
+        h = auth.sifre_hash("Deneme123")
+        self.assertTrue(auth.sifre_dogrula("Deneme123", h))
+        self.assertFalse(auth.sifre_dogrula("deneme123", h))
+        self.assertIsNotNone(auth.sifre_kontrol("1234567"))
+        self.assertIsNotNone(auth.sifre_kontrol("12345678"))
+        self.assertIsNone(auth.sifre_kontrol("abc12345"))
+
+    def test_yetki(self):
+        k = {"rol": "KULLANICI"}
+        self.assertTrue(auth.yetkili_mi(k, "GET", "belgeler"))
+        self.assertFalse(auth.yetkili_mi(k, "GET", "bordro"))
+        self.assertFalse(auth.yetkili_mi(k, "PUT", "ayarlar"))
+        self.assertTrue(auth.yetkili_mi(k, "GET", "ayarlar"))
+        self.assertTrue(auth.yetkili_mi({"rol": "YONETICI"}, "PUT", "ayarlar"))
+
+    def test_deneme_siniri(self):
+        d = auth.DenemeSiniri(limit=3)
+        for _ in range(3):
+            self.assertFalse(d.engelli("x"))
+            d.hata("x")
+        self.assertTrue(d.engelli("x"))
 
 
 class BordroTest(unittest.TestCase):

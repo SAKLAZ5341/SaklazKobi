@@ -68,3 +68,8 @@ label{font-size:12px;color:#556;display:block;margin-bottom:3px}
 .tabs button{background:#e5e9ef;color:#1f2933}
 .tabs button.on{background:#1e2a38;color:#fff}
 @media print{#menu,.np,button{display:none!important}main{padding:0}}
+#menu .firma a{color:#f5a623}
+body.login #menu{display:none}
+body.login main{display:flex;align-items:center;justify-content:center;background:#1e2a38}
+.loginbox{background:#fff;border-radius:10px;padding:28px 30px;width:340px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.loginbox .logo{font-size:26px;text-align:center;margin-bottom:18px}.loginbox .logo b{color:#f5a623}

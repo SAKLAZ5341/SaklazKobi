@@ -16,6 +16,7 @@ const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz",
 async function api(method, url, body) {
   const r = await fetch("/api/" + url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({ hata: "Sunucu yanıtı okunamadı" }));
+  if (r.status === 401 && url !== "giris") { girisEkrani(); throw new Error(j.hata); }
   if (!r.ok || j.hata) { toast(j.hata || "Hata", true); throw new Error(j.hata); }
   return j;
 }
@@ -420,7 +421,7 @@ route(/^\/kasa$/, async () => {
   await load();
 });
 async function kasaForm(yon, pre = {}) {
-  const [hes, cariler, personel] = await Promise.all([GET("kasa/bakiyeler"), list("cariler"), list("personel")]);
+  const [hes, cariler, personel] = await Promise.all([GET("kasa/bakiyeler"), list("cariler"), BEN.rol === "YONETICI" ? list("personel") : []]);
   const kats = yon === "GIRIS" ? META.gelir_kategorileri : META.gider_kategorileri;
   formModal(yon === "GIRIS" ? "Para Girişi / Tahsilat" : "Para Çıkışı / Ödeme / Gider", [
     { k: "tarih", l: "Tarih", t: "date", def: today() }, { k: "hesap_id", l: "Kasa / Banka", t: "select", o: hes.map(h => [h.id, `${h.ad} (${money(h.bakiye)})`]) },
@@ -581,14 +582,54 @@ route(/^\/ayarlar$/, async () => {
   <div class="note">GİB kuralları gereği e-Fatura / e-İrsaliye yalnızca bir <b>özel entegratör</b> (API ile) veya <b>GİB portalı</b> üzerinden iletilebilir. "Dosyaya kaydet" seçeneğinde program imzasız UBL-TR XML'i <code>veri/giden_belgeler</code> klasörüne yazar; bu dosya entegratör paneline veya portala yüklenebilir. Canlıya geçmeden önce TEST ortamında deneyin.</div>
   ${sec("Bordro Parametreleri", [{ k: "bordro_yil", l: "Parametre Yılı" }, { k: "asgari_ucret_brut", l: "Brüt Asgari Ücret", t: "number" }, { k: "sgk_tavan_brut", l: "SGK Tavanı", t: "number" }, { k: "sgk_isci_orani", l: "SGK İşçi %", t: "number" }, { k: "issizlik_isci_orani", l: "İşsizlik İşçi %", t: "number" }, { k: "sgk_isveren_orani", l: "SGK İşveren %", t: "number", help: "Teşviksiz 21,75 · 5 puan teşvikli (imalat) 16,75 · 2 puan 19,75" }, { k: "issizlik_isveren_orani", l: "İşsizlik İşveren %", t: "number" }, { k: "damga_orani", l: "Damga Vergisi (binde)", t: "number" }, { k: "gv_dilimleri", l: "Gelir Vergisi Dilimleri", wide: 1, help: "Üst sınır:oran; son dilim 0:oran. Örn 190000:15;400000:20;1500000:27;5300000:35;0:40" }, { k: "fazla_mesai_carpani", l: "Fazla Mesai Çarpanı", t: "number" }, { k: "aylik_calisma_saati", l: "Aylık Çalışma Saati", t: "number" }, { k: "gunluk_calisma_saati", l: "Günlük Çalışma Saati", t: "number", def: 7.5 }, { k: "mola_saat", l: "Günlük Mola (saat)", t: "number", def: 1 }])}
   ${sec("Genel", [{ k: "eksi_stok_izin", l: "Eksi stoğa izin ver", t: "select", o: [["0", "Hayır (önerilen)"], ["1", "Evet"]] }, { k: "dinleme_adresi", l: "Ağ Erişimi", t: "select", o: [["127.0.0.1", "Sadece bu bilgisayar"], ["0.0.0.0", "Ofis ağındaki diğer bilgisayarlar da bağlanabilsin"]], help: "Değişiklik program yeniden başlatılınca geçerli olur" }, { k: "port", l: "Port" }, { k: "gelir_kategorileri", l: "Gelir Kategorileri (; ile ayırın)", wide: 1 }, { k: "gider_kategorileri", l: "Gider Kategorileri (; ile ayırın)", wide: 1 }])}
-  </div><div class="card"><h2 style="margin-top:0">Yedekleme</h2><p class="muted">Program her açılışta otomatik yedek alır (veri/yedekler klasörü, son 60 yedek). Düzenli olarak yedeği USB belleğe veya buluta kopyalayın.</p><button class="s" onclick="POST('yedek').then(r=>toast('Yedek alındı: '+r.dosya))">Şimdi Yedek Al</button> <a class="btn s" href="/api/yedek/indir">Yedeği İndir</a></div>`;
+  </div><div class="card"><h2 style="margin-top:0">Kullanıcılar<span style="float:right"><button class="sm" onclick="kullaniciForm()">+ Yeni Kullanıcı</button></span></h2><div id="kl"></div>
+  <p class="muted">Yönetici: her şeye erişir. Kullanıcı: stok, fatura, irsaliye, cari, kasa ve personel giriş/çıkış ekranlarını kullanır; maaş, bordro, personel kartları ve ayarları göremez.</p></div>
+  <div class="card"><h2 style="margin-top:0">Yedekleme</h2><p class="muted">Program her açılışta otomatik yedek alır (veri/yedekler klasörü, son 60 yedek). Düzenli olarak yedeği USB belleğe veya buluta kopyalayın.</p><button class="s" onclick="POST('yedek').then(r=>toast('Yedek alındı: '+r.dosya))">Şimdi Yedek Al</button> <a class="btn s" href="/api/yedek/indir">Yedeği İndir</a></div>`;
   $("#ks").onclick = async () => { const f = readForm($("#af")); await PUT("ayarlar", f); toast("Ayarlar kaydedildi"); await loadMeta(); };
+  const ku = await GET("kullanicilar");
+  $("#kl").innerHTML = table([{ l: "Kullanıcı Adı", k: "kullanici_adi" }, { l: "Ad", k: "ad" }, { l: "Rol", f: r => r.rol === "YONETICI" ? "Yönetici" : "Kullanıcı" }, { l: "Son Giriş", k: "son_giris" }, { l: "", f: r => r.aktif ? "" : badge("IPTAL", "Pasif") },
+  { l: "", f: r => `<button class="sm s" onclick="kullaniciForm(${r.id})">Düzenle</button> <button class="sm d" onclick="kullaniciSil(${r.id})">Sil</button>` }], ku);
+  window._ku = ku;
 });
+function kullaniciForm(id) {
+  const k = id ? window._ku.find(x => x.id === id) : {};
+  formModal(id ? "Kullanıcı Düzenle" : "Yeni Kullanıcı", [...(id ? [] : [{ k: "kullanici_adi", l: "Kullanıcı Adı", req: 1 }]), { k: "ad", l: "Ad Soyad" }, { k: "rol", l: "Rol", t: "select", o: [["KULLANICI", "Kullanıcı"], ["YONETICI", "Yönetici"]] },
+  { k: "sifre", l: id ? "Yeni Şifre (değişmeyecekse boş)" : "Şifre", t: "password", req: !id, help: "En az 8 karakter, harf ve rakam" }, ...(id ? [{ k: "aktif", l: "Aktif", t: "check", def: 1 }] : [])], k,
+    async f => { id ? await PUT("kullanicilar/" + id, f) : await POST("kullanicilar", f); toast("Kaydedildi"); render(); });
+}
+async function kullaniciSil(id) { if (!confirm("Kullanıcı silinsin mi?")) return; await DEL("kullanicilar/" + id); toast("Silindi"); render(); }
+function sifreDegistir() {
+  formModal("Şifremi Değiştir", [{ k: "eski", l: "Mevcut Şifre", t: "password" }, { k: "yeni", l: "Yeni Şifre", t: "password", help: "En az 8 karakter, harf ve rakam" }, { k: "yeni2", l: "Yeni Şifre (tekrar)", t: "password" }], {},
+    async f => { if (f.yeni !== f.yeni2) { toast("Yeni şifreler aynı değil", true); throw new Error(); } await POST("kullanicilar/sifre", f); toast("Şifre değiştirildi"); });
+}
+async function cikisYap() { await POST("cikis"); location.hash = "#/"; location.reload(); }
+
+// ---------------------------------------------------------------- Giriş ekranı
+let BEN = null;
+function girisEkrani() {
+  document.body.classList.add("login");
+  app().innerHTML = `<div class="loginbox"><div class="logo">Saklaz<b>Kobi</b></div><form id="gf" autocomplete="on">
+    <label>Kullanıcı Adı</label><input name="kullanici_adi" autocomplete="username" autofocus>
+    <label style="margin-top:10px">Şifre</label><input name="sifre" type="password" autocomplete="current-password">
+    <button style="width:100%;margin-top:16px">Giriş Yap</button></form></div>`;
+  $("#gf").onsubmit = async e => {
+    e.preventDefault();
+    try { await POST("giris", readForm($("#gf"))); } catch (_) { return; }
+    document.body.classList.remove("login"); await baslat();
+  };
+}
 
 // ---------------------------------------------------------------- başlat
 async function loadMeta() {
-  META = await GET("meta"); const a = await GET("ayarlar");
+  META = await GET("meta"); const a = await GET("ayarlar").catch(() => ({}));
   META.entegrator = a.entegrator; META.bordro_yil = a.bordro_yil; META.asgari = a.asgari_ucret_brut;
   $("#firmaAd").textContent = META.firma || ""; document.title = "SaklazKobi - " + (META.firma || "");
 }
-loadMeta().then(render);
+async function baslat() {
+  BEN = await GET("ben");
+  document.body.classList.remove("login");
+  if (BEN.rol !== "YONETICI") document.querySelectorAll("[data-yonetici]").forEach(e => e.remove());
+  $("#kullaniciAd").innerHTML = `${esc(BEN.ad || BEN.kullanici_adi)} · <a href="javascript:sifreDegistir()">Şifre</a> · <a href="javascript:cikisYap()">Çıkış</a>`;
+  await loadMeta(); render();
+}
+baslat().catch(() => {});

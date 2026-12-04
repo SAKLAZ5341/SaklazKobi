@@ -12,7 +12,7 @@ if getattr(sys, "frozen", False):          # PyInstaller ile paketlenmiş .exe
 else:
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     RESOURCE_DIR = BASE_DIR
-DATA_DIR = os.path.join(BASE_DIR, "veri")
+DATA_DIR = os.environ.get("SAKLAZKOBI_VERI") or os.path.join(BASE_DIR, "veri")
 DB_PATH = os.path.join(DATA_DIR, "isletme.db")
 BACKUP_DIR = os.path.join(DATA_DIR, "yedekler")
 OUTBOX_DIR = os.path.join(DATA_DIR, "giden_belgeler")
@@ -310,10 +310,12 @@ def init_db():
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(BACKUP_DIR, exist_ok=True)
     os.makedirs(OUTBOX_DIR, exist_ok=True)
+    from . import auth
     con = connect()
     with con:
         con.executescript(SCHEMA)
         migrate(con)
+        auth.init(con, os.path.join(DATA_DIR, "ilk_yonetici_sifresi.txt"))
         for k, v in DEFAULT_SETTINGS.items():
             con.execute("INSERT OR IGNORE INTO ayarlar(anahtar, deger) VALUES (?,?)", (k, v))
         if con.execute("SELECT COUNT(*) FROM depolar").fetchone()[0] == 0:

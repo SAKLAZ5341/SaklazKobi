@@ -1,0 +1,18 @@
+# Render.com Blueprint: New > Blueprint ile bu depoyu seçin.
+services:
+  - type: web
+    name: saklazkobi
+    runtime: docker
+    plan: starter          # kalıcı disk için ücretli plan gerekir
+    region: frankfurt      # Türkiye'ye en yakın bölge
+    autoDeploy: true
+    healthCheckPath: /saglik
+    envVars:
+      - key: SAKLAZKOBI_ADMIN_SIFRE
+        sync: false        # ilk kurulumda Render sizden ister
+      - key: SAKLAZKOBI_HTTPS
+        value: "1"
+    disk:
+      name: saklazkobi-veri
+      mountPath: /var/data
+      sizeGB: 1

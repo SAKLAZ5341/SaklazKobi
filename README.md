@@ -1,8 +1,8 @@
 # SaklazKobi
 
-Döküm / taş işleri yapan küçük işletmeler için **yerel (internetsiz)** çalışan ön muhasebe, stok, e-Fatura / e-İrsaliye, personel ve bordro programı.
+Döküm / taş işleri yapan küçük işletmeler için ön muhasebe, stok, e-Fatura / e-İrsaliye, personel ve bordro programı.
 
-Program bilgisayarda küçük bir sunucu olarak çalışır ve tarayıcıda açılır. Bütün veriler bilgisayardaki `veri/isletme.db` dosyasında durur. Hiçbir veri dışarı gönderilmez (e-Fatura gönderimi hariç).
+Program internette (bulut sunucu) veya tek bir bilgisayarda çalışır, tarayıcıda açılır ve kullanıcı adı/şifre ile girilir. Bütün veriler bilgisayardaki `veri/isletme.db` dosyasında durur. Hiçbir veri dışarı gönderilmez (e-Fatura gönderimi hariç).
 
 ## Modüller
 
@@ -17,7 +17,40 @@ Program bilgisayarda küçük bir sunucu olarak çalışır ve tarayıcıda aç�
 | **Bordro** | 2026 parametreleriyle brüt ve net maaş: SGK işçi/işveren, işsizlik, kümülatif gelir vergisi dilimleri, asgari ücret GV ve damga vergisi istisnası, eksik gün, fazla mesai, prim, avans kesintisi. Net ücretli personel için netten brüte hesap. Maaş ödemesi kasaya işlenir. Bordro yazdırma. |
 | **Yedekleme** | Her açılışta otomatik yedek (`veri/yedekler`, son 60 yedek), elle yedek alma ve indirme. |
 
-## Kurulum (Windows)
+## İnternette yayınlama (Render.com)
+
+Program internette çalışırken herkes kullanıcı adı ve şifreyle girer. Şifreler güvenli şekilde (PBKDF2) saklanır, 8 hatalı denemeden sonra 15 dakika kilitlenir, bağlantı HTTPS ile şifrelidir.
+
+1. [render.com](https://render.com) adresinde GitHub hesabınızla üye olun.
+2. **New → Blueprint** seçin, `SaklazKobi` deposunu seçin. Render `render.yaml` dosyasını okur.
+3. `SAKLAZKOBI_ADMIN_SIFRE` değerini sorduğunda yönetici şifrenizi yazın (en az 8 karakter, harf ve rakam).
+4. **Apply** deyin. Birkaç dakika sonra `https://saklazkobi-xxxx.onrender.com` adresi verilir.
+5. Adrese girip `admin` kullanıcı adı ve belirlediğiniz şifreyle giriş yapın. **Ayarlar → Kullanıcılar**'dan çalışanlar için ayrı hesaplar açın.
+
+Notlar:
+- Starter plan (aylık yaklaşık 7 USD) ve 1 GB disk (aylık yaklaşık 0,25 USD) gerekir; ücretsiz planda veriler silinir.
+- Veriler `/var/data` diskindedir. Program her açılışta ve her gün otomatik yedek alır; **Ayarlar → Yedeği İndir** ile ayda bir yedeği kendi bilgisayarınıza indirin.
+- GitHub'a her yeni sürüm yüklendiğinde Render programı kendiliğinden günceller.
+- Kendi alan adınızı (ör. `program.firmaniz.com`) Render panelinden **Custom Domain** ile bağlayabilirsiniz.
+
+Docker ile başka bir sunucuda çalıştırmak için:
+```
+docker build -t saklazkobi .
+docker run -d -p 8765:8765 -v saklazkobi-veri:/var/data -e SAKLAZKOBI_ADMIN_SIFRE=GucluSifre123 saklazkobi
+```
+Sunucunun önüne HTTPS sağlayan bir ters vekil (Caddy, Nginx) koyun ve `SAKLAZKOBI_HTTPS=1` verin.
+
+| Ortam değişkeni | Açıklama |
+|---|---|
+| `SAKLAZKOBI_ADMIN_SIFRE` | İlk açılışta oluşturulan `admin` hesabının şifresi |
+| `SAKLAZKOBI_VERI` | Veri klasörü (varsayılan: `veri`) |
+| `HOST`, `PORT` | Dinleme adresi ve portu |
+| `SAKLAZKOBI_HTTPS` | `1`: çerezleri yalnızca HTTPS üzerinden gönder |
+| `SAKLAZKOBI_PROXY` | `1`: ters vekilin `X-Forwarded-For` başlığına güven |
+
+## Kurulum (Windows, tek bilgisayar)
+
+İlk açılışta `admin` kullanıcısı için rastgele bir şifre üretilir ve `veri/ilk_yonetici_sifresi.txt` dosyasına yazılır. Bu şifreyle girip **Şifre** bağlantısından değiştirin.
 
 ### Seçenek A: Hazır EXE (önerilen)
 GitHub'da **Actions → Windows EXE** iş akışı her güncellemede `SaklazKobi.exe` üretir. Dosyayı indirip bir klasöre (ör. `C:\SaklazKobi`) koyun ve çift tıklayın. Python kurmak gerekmez. Veriler EXE'nin yanındaki `veri` klasöründe tutulur.
@@ -86,6 +119,7 @@ Yapı:
 ```
 SaklazKobi.py        başlatıcı
 erp/db.py            SQLite şeması, ayarlar, yedekleme
+erp/auth.py          kullanıcılar, şifreler, oturumlar, yetkiler
 erp/server.py        HTTP sunucu ve iş kuralları (stok, belge, cari, kasa, bordro)
 erp/bordro.py        Türkiye bordro hesaplaması
 erp/ubl.py           UBL-TR e-Fatura ve e-İrsaliye XML üretimi

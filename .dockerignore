@@ -1,0 +1,6 @@
+.git
+veri
+dist
+build
+__pycache__
+*.pyc
