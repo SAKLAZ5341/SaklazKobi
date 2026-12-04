@@ -27,8 +27,13 @@ jobs:
         with:
           name: SaklazKobi-windows
           path: dist/SaklazKobi.exe
-      - name: Sürüm yayınla
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Sürüm yayınla (main'e her yüklemede)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: SaklazKobi 1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: "Windows için SaklazKobi.exe dosyasını indirip bir klasöre koyun ve çift tıklayın."
           files: dist/SaklazKobi.exe
